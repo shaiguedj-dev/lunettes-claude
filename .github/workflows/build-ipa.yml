@@ -12,7 +12,11 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-latest]
     env:
       BUNDLE_ID: com.lunettes.claude
       APPLE_TEAM_ID: ""
@@ -50,7 +54,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: LunettesClaude-ipa
+          name: LunettesClaude-ipa-${{ matrix.os }}
           path: build/LunettesClaude.ipa
 
       - name: Publish as "latest" release (easy download link)
