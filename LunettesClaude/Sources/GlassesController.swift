@@ -1,0 +1,238 @@
+import Foundation
+import MWDATCamera
+import MWDATCore
+import UIKit
+
+enum GlassesError: LocalizedError {
+  case message(String)
+  var errorDescription: String? {
+    switch self {
+    case .message(let text): return text
+    }
+  }
+}
+
+/// Talks to the Ray-Ban Meta glasses through Meta's Device Access Toolkit:
+/// registration with the Meta AI app, a device session, and one photo per call.
+@MainActor
+final class GlassesController: ObservableObject {
+  @Published private(set) var registrationState: RegistrationState
+  @Published private(set) var hasActiveDevice = false
+  @Published private(set) var sessionState: DeviceSessionState = .idle
+  @Published private(set) var streamState: StreamState = .stopped
+
+  private let wearables: WearablesInterface
+  private let deviceSelector: AutoDeviceSelector
+  private var session: DeviceSession?
+  private var camera: MWDATCamera.Camera?
+  private let sessionTokens = ListenerTokenBag()
+  private let streamTokens = ListenerTokenBag()
+  private var pendingPhoto: CheckedContinuation<Data, Error>?
+  private var lastSessionError: String?
+
+  init() {
+    do {
+      try Wearables.configure()
+    } catch {
+      NSLog("[LunettesClaude] Wearables.configure failed: \(error)")
+    }
+    wearables = Wearables.shared
+    registrationState = wearables.registrationState
+    deviceSelector = AutoDeviceSelector(wearables: wearables)
+
+    Task { [weak self] in
+      guard let self else { return }
+      for await state in wearables.registrationStateStream() {
+        self.registrationState = state
+      }
+    }
+    Task { [weak self] in
+      guard let self else { return }
+      for await deviceId in deviceSelector.activeDeviceStream() {
+        self.hasActiveDevice = deviceId != nil
+      }
+    }
+  }
+
+  var isRegistered: Bool { registrationState == .registered }
+
+  // MARK: - Registration (opens the Meta AI app once)
+
+  func connect() async throws {
+    try await wearables.startRegistration()
+  }
+
+  func handleOpenURL(_ url: URL) async {
+    guard
+      let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+      components.queryItems?.contains(where: { $0.name == "metaWearablesAction" }) == true
+    else { return }
+    do {
+      _ = try await wearables.handleUrl(url)
+    } catch {
+      NSLog("[LunettesClaude] handleUrl failed: \(error)")
+    }
+  }
+
+  // MARK: - Photo
+
+  /// Takes one JPEG photo with the glasses' camera and returns its bytes.
+  func takePhoto() async throws -> Data {
+    guard isRegistered else {
+      throw GlassesError.message("L'app n'est pas encore connectée à tes lunettes. Appuie sur « Connecter mes lunettes ».")
+    }
+    try await ensureSession()
+    try await ensureCameraPermission()
+    try await ensureStream()
+
+    guard let stream = camera?.stream else {
+      throw GlassesError.message("La caméra des lunettes n'est pas prête.")
+    }
+
+    let data: Data = try await withCheckedThrowingContinuation { continuation in
+      pendingPhoto = continuation
+      if !stream.capturePhoto(format: .jpeg) {
+        pendingPhoto = nil
+        continuation.resume(throwing: GlassesError.message("Les lunettes n'ont pas pu prendre la photo. Réessaie dans un instant."))
+        return
+      }
+      Task { @MainActor [weak self] in
+        try? await Task.sleep(for: .seconds(15))
+        self?.failPendingPhoto("La photo n'est pas arrivée à temps. Réessaie.")
+      }
+    }
+
+    // Free the camera so the glasses don't keep streaming (battery, heat).
+    stopStream()
+    return data
+  }
+
+  private func failPendingPhoto(_ message: String) {
+    guard let continuation = pendingPhoto else { return }
+    pendingPhoto = nil
+    continuation.resume(throwing: GlassesError.message(message))
+  }
+
+  // MARK: - Session
+
+  private func ensureSession() async throws {
+    if let session, session.state == .started { return }
+    if session == nil || session?.state == .stopped || session?.state == .idle {
+      lastSessionError = nil
+      do {
+        let newSession = try wearables.createSession(deviceSelector: deviceSelector)
+        session = newSession
+        newSession.statePublisher.listen { [weak self] state in
+          Task { @MainActor in self?.handleSessionState(state) }
+        }.store(in: sessionTokens)
+        newSession.errorPublisher.listen { [weak self] error in
+          Task { @MainActor in self?.lastSessionError = error.localizedDescription }
+        }.store(in: sessionTokens)
+        sessionState = .starting
+        try newSession.start()
+      } catch {
+        cleanupSession()
+        throw GlassesError.message("Impossible de joindre les lunettes : \(error.localizedDescription). Vérifie qu'elles sont allumées, sur ton nez et connectées à l'app Meta AI.")
+      }
+    }
+    try await waitUntil(seconds: 20, failure: "Les lunettes ne répondent pas. Mets-les sur ton nez et vérifie qu'elles sont connectées à l'app Meta AI.") {
+      self.sessionState == .started || self.sessionState == .stopped
+    }
+    if sessionState != .started {
+      let detail = lastSessionError.map { " (\($0))" } ?? ""
+      throw GlassesError.message("La connexion aux lunettes a échoué\(detail).")
+    }
+  }
+
+  private func handleSessionState(_ state: DeviceSessionState) {
+    sessionState = state
+    if state == .stopped {
+      streamTokens.clear()
+      camera = nil
+      streamState = .stopped
+      failPendingPhoto("La connexion aux lunettes a été coupée.")
+      cleanupSession()
+    }
+  }
+
+  private func cleanupSession() {
+    sessionTokens.clear()
+    session = nil
+  }
+
+  // MARK: - Camera
+
+  private func ensureCameraPermission() async throws {
+    if try await wearables.checkPermissionStatus(.camera) == .granted { return }
+    let status = try await wearables.requestPermission(.camera)
+    guard status == .granted else {
+      throw GlassesError.message("L'accès à la caméra des lunettes a été refusé dans l'app Meta AI.")
+    }
+  }
+
+  private func ensureStream() async throws {
+    if streamState == .streaming, camera != nil { return }
+    guard let session, session.state == .started else {
+      throw GlassesError.message("La session avec les lunettes n'est pas active.")
+    }
+    let config = StreamConfiguration(
+      videoCodec: VideoCodec.hvc1,
+      resolution: StreamingResolution.low,
+      frameRate: 24
+    )
+    guard let newCamera = try session.addCamera(config: config) else {
+      throw GlassesError.message("Impossible d'ouvrir la caméra des lunettes.")
+    }
+    camera = newCamera
+    let stream = newCamera.stream
+    stream.statePublisher.listen { [weak self] state in
+      Task { @MainActor in self?.handleStreamState(state) }
+    }.store(in: streamTokens)
+    stream.photoDataPublisher.listen { [weak self] photo in
+      let bytes = photo.data
+      Task { @MainActor in self?.deliverPhoto(bytes) }
+    }.store(in: streamTokens)
+    stream.errorPublisher.listen { [weak self] error in
+      let text = error.localizedDescription
+      Task { @MainActor in self?.failPendingPhoto("Erreur caméra : \(text)") }
+    }.store(in: streamTokens)
+
+    streamState = .starting
+    stream.start()
+    try await waitUntil(seconds: 15, failure: "La caméra des lunettes n'a pas démarré. Réessaie.") {
+      self.streamState == .streaming || self.streamState == .stopped
+    }
+    guard streamState == .streaming else {
+      throw GlassesError.message("La caméra des lunettes n'a pas démarré (lunettes trop chaudes ou batterie faible ?).")
+    }
+  }
+
+  private func handleStreamState(_ state: StreamState) {
+    streamState = state
+    if state == .stopped {
+      streamTokens.clear()
+      camera = nil
+      failPendingPhoto("La caméra s'est arrêtée avant la photo.")
+    }
+  }
+
+  private func deliverPhoto(_ data: Data) {
+    guard let continuation = pendingPhoto else { return }
+    pendingPhoto = nil
+    continuation.resume(returning: data)
+  }
+
+  private func stopStream() {
+    camera?.stop()
+  }
+
+  // MARK: - Helpers
+
+  private func waitUntil(seconds: Double, failure: String, _ condition: @escaping () -> Bool) async throws {
+    let deadline = Date().addingTimeInterval(seconds)
+    while !condition() {
+      if Date() > deadline { throw GlassesError.message(failure) }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+  }
+}
