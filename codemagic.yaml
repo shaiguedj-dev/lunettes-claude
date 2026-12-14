@@ -7,9 +7,6 @@ workflows:
     max_build_duration: 45
     environment:
       xcode: latest
-      vars:
-        BUNDLE_ID: com.lunettes.claude
-        APPLE_TEAM_ID: ""
     scripts:
       - name: Générer le projet Xcode
         script: |
