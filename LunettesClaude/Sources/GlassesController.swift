@@ -32,7 +32,17 @@ final class GlassesController: ObservableObject {
     NSLog("[LunettesClaude] \(text)")
   }
 
-  var registrationText: String { String(describing: registrationState) }
+  var registrationText: String { Self.describe(registrationState) }
+
+  static func describe(_ state: RegistrationState) -> String {
+    switch state {
+    case .registered: return "connectée ✅"
+    case .registering: return "en cours…"
+    case .available: return "prête à se connecter"
+    case .unavailable: return "indisponible"
+    @unknown default: return String(describing: state)
+    }
+  }
 
   /// Team ID the app is actually signed with (Sideloadly uses the free Apple ID's personal team),
   /// read from the keychain access-group prefix.
@@ -85,7 +95,7 @@ final class GlassesController: ObservableObject {
       guard let self else { return }
       for await state in wearables.registrationStateStream() {
         self.registrationState = state
-        self.note("Enregistrement Meta : \(state)")
+        self.note("Enregistrement Meta : \(Self.describe(state))")
       }
     }
     Task { [weak self] in

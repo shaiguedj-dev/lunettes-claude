@@ -48,7 +48,7 @@
 		<key>ClientToken</key>
 		<string></string>
 		<key>TeamID</key>
-		<string>$(DEVELOPMENT_TEAM)</string>
+		<string>8DNYNDQ63T</string>
 		<key>Analytics</key>
 		<dict>
 			<key>OptOut</key>
