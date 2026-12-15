@@ -40,7 +40,7 @@ final class GlassesController: ObservableObject {
     case .registering: return "en cours…"
     case .available: return "prête à se connecter"
     case .unavailable: return "indisponible"
-    @unknown default: return String(describing: state)
+    default: return String(describing: state)
     }
   }
 
