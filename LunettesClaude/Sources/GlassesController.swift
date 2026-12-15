@@ -79,6 +79,7 @@ final class GlassesController: ObservableObject {
   private let sessionTokens = ListenerTokenBag()
   private let streamTokens = ListenerTokenBag()
   private var pendingPhoto: CheckedContinuation<Data, Error>?
+  private var pendingPhotoID = UUID()
   private var lastSessionError: String?
 
   init() {
@@ -172,8 +173,23 @@ final class GlassesController: ObservableObject {
       throw GlassesError.message("La caméra des lunettes n'est pas prête.")
     }
 
-    let data: Data = try await withCheckedThrowingContinuation { continuation in
+    let data: Data
+    do {
+      data = try await capture(on: stream)
+    } catch {
+      await releaseCamera()
+      throw error
+    }
+    // Free the camera so the glasses don't keep streaming (battery, heat).
+    await releaseCamera()
+    return data
+  }
+
+  private func capture(on stream: MWDATCamera.Stream) async throws -> Data {
+    try await withCheckedThrowingContinuation { continuation in
       pendingPhoto = continuation
+      let id = UUID()
+      pendingPhotoID = id
       if !stream.capturePhoto(format: .jpeg) {
         pendingPhoto = nil
         continuation.resume(throwing: GlassesError.message("Les lunettes n'ont pas pu prendre la photo. Réessaie dans un instant."))
@@ -181,13 +197,10 @@ final class GlassesController: ObservableObject {
       }
       Task { @MainActor [weak self] in
         try? await Task.sleep(for: .seconds(15))
+        guard self?.pendingPhotoID == id else { return }
         self?.failPendingPhoto("La photo n'est pas arrivée à temps. Réessaie.")
       }
     }
-
-    // Free the camera so the glasses don't keep streaming (battery, heat).
-    stopStream()
-    return data
   }
 
   private func failPendingPhoto(_ message: String) {
@@ -255,6 +268,20 @@ final class GlassesController: ObservableObject {
 
   private func ensureStream() async throws {
     if streamState == .streaming, camera != nil { return }
+    // A camera left over from an earlier attempt blocks addCamera ("already active"): release it first.
+    await releaseCamera()
+    do {
+      try await attachAndStartCamera()
+    } catch {
+      note("Caméra : \(error.localizedDescription) -> on réinitialise la session et on réessaie")
+      await releaseCamera()
+      await resetSession()
+      try await ensureSession()
+      try await attachAndStartCamera()
+    }
+  }
+
+  private func attachAndStartCamera() async throws {
     guard let session, session.state == .started else {
       throw GlassesError.message("La session avec les lunettes n'est pas active.")
     }
@@ -277,17 +304,47 @@ final class GlassesController: ObservableObject {
     }.store(in: streamTokens)
     stream.errorPublisher.listen { [weak self] error in
       let text = error.localizedDescription
-      Task { @MainActor in self?.failPendingPhoto("Erreur caméra : \(text)") }
+      Task { @MainActor in
+        self?.note("Erreur caméra : \(text)")
+        self?.failPendingPhoto("Erreur caméra : \(text)")
+      }
     }.store(in: streamTokens)
 
     streamState = .starting
     stream.start()
-    try await waitUntil(seconds: 15, failure: "La caméra des lunettes n'a pas démarré. Réessaie.") {
-      self.streamState == .streaming || self.streamState == .stopped
+    note("Caméra demandée")
+    do {
+      try await waitUntil(seconds: 20, failure: "La caméra des lunettes n'a pas démarré. Réessaie.") {
+        self.streamState == .streaming || self.streamState == .stopped
+      }
+    } catch {
+      await releaseCamera()
+      throw error
     }
     guard streamState == .streaming else {
-      throw GlassesError.message("La caméra des lunettes n'a pas démarré (lunettes trop chaudes ou batterie faible ?).")
+      await releaseCamera()
+      throw GlassesError.message("La caméra des lunettes n'a pas démarré (Wi-Fi des lunettes refusé, lunettes trop chaudes ou batterie faible ?).")
     }
+    note("Caméra prête")
+  }
+
+  /// Stops and detaches the camera, if any, and waits briefly for the SDK to confirm.
+  private func releaseCamera() async {
+    guard let activeCamera = camera else { return }
+    activeCamera.stop()
+    try? await waitUntil(seconds: 5, failure: "") { self.streamState == .stopped }
+    streamTokens.clear()
+    camera = nil
+    streamState = .stopped
+  }
+
+  /// Ends the device session completely so the next attempt starts clean.
+  private func resetSession() async {
+    guard let current = session else { return }
+    current.stop()
+    try? await waitUntil(seconds: 8, failure: "") { self.session == nil || self.sessionState == .stopped }
+    cleanupSession()
+    sessionState = .idle
   }
 
   private func handleStreamState(_ state: StreamState) {
@@ -303,10 +360,6 @@ final class GlassesController: ObservableObject {
     guard let continuation = pendingPhoto else { return }
     pendingPhoto = nil
     continuation.resume(returning: data)
-  }
-
-  private func stopStream() {
-    camera?.stop()
   }
 
   // MARK: - Helpers
