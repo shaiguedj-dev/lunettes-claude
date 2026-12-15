@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import MWDATCamera
 import MWDATCore
 import UIKit
@@ -32,6 +33,34 @@ final class GlassesController: ObservableObject {
   }
 
   var registrationText: String { String(describing: registrationState) }
+
+  /// Team ID the app is actually signed with (Sideloadly uses the free Apple ID's personal team),
+  /// read from the keychain access-group prefix.
+  static let signingTeamID: String = {
+    let account = "team-id-probe"
+    let base: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrAccount as String: account,
+    ]
+    var add = base
+    add[kSecValueData as String] = Data("x".utf8)
+    SecItemAdd(add as CFDictionary, nil)
+    var query = base
+    query[kSecReturnAttributes as String] = true
+    var result: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+      let attributes = result as? [String: Any],
+      let group = attributes[kSecAttrAccessGroup as String] as? String,
+      let team = group.split(separator: ".").first
+    else { return "inconnu" }
+    return String(team)
+  }()
+
+  static var plistTeamID: String {
+    let mwdat = Bundle.main.object(forInfoDictionaryKey: "MWDAT") as? [String: Any]
+    let value = mwdat?["TeamID"] as? String ?? ""
+    return value.isEmpty ? "(vide)" : value
+  }
 
   private let wearables: WearablesInterface
   private let deviceSelector: AutoDeviceSelector
@@ -74,6 +103,7 @@ final class GlassesController: ObservableObject {
       }
     }
     note("Démarrage. État d'enregistrement : \(registrationState)")
+    note("Bundle : \(Bundle.main.bundleIdentifier ?? "?"), équipe de signature : \(Self.signingTeamID), TeamID déclaré : \(Self.plistTeamID)")
   }
 
   var isRegistered: Bool { registrationState == .registered }

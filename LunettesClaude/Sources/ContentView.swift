@@ -142,6 +142,9 @@ struct SettingsView: View {
         }
         Section("Diagnostic") {
           LabeledContent("Enregistrement", value: glasses.registrationText)
+          LabeledContent("Identifiant de l'app", value: Bundle.main.bundleIdentifier ?? "?")
+          LabeledContent("Équipe de signature", value: GlassesController.signingTeamID)
+          LabeledContent("TeamID déclaré", value: GlassesController.plistTeamID)
           LabeledContent("Lunettes connues", value: "\(glasses.deviceCount)")
           LabeledContent("Lunettes actives", value: glasses.hasActiveDevice ? "oui" : "non")
           Button("Reconnecter mes lunettes") { Task { await model.connectGlasses() } }
