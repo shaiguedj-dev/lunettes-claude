@@ -118,6 +118,7 @@ struct ContentView: View {
 
 struct SettingsView: View {
   @EnvironmentObject var model: AppModel
+  @EnvironmentObject var glasses: GlassesController
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -138,6 +139,16 @@ struct SettingsView: View {
         Section("Comportement") {
           TextField("Première question", text: $model.firstQuestion, axis: .vertical)
           Toggle("Écouter ma question après chaque réponse", isOn: $model.listenAfterAnswer)
+        }
+        Section("Diagnostic") {
+          LabeledContent("Enregistrement", value: glasses.registrationText)
+          LabeledContent("Lunettes connues", value: "\(glasses.deviceCount)")
+          LabeledContent("Lunettes actives", value: glasses.hasActiveDevice ? "oui" : "non")
+          Button("Reconnecter mes lunettes") { Task { await model.connectGlasses() } }
+          Button("Déconnecter (pour recommencer)", role: .destructive) { Task { await glasses.disconnect() } }
+          ForEach(glasses.log, id: \.self) { line in
+            Text(line).font(.caption.monospaced()).textSelection(.enabled)
+          }
         }
         Section("Bouton du téléphone") {
           Text("Réglages iPhone > Bouton Action > Raccourci > « Photo pour Claude ». Sans bouton Action : Réglages > Accessibilité > Toucher > Toucher le dos.")

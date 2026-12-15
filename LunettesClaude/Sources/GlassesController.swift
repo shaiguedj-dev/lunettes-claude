@@ -20,6 +20,18 @@ final class GlassesController: ObservableObject {
   @Published private(set) var hasActiveDevice = false
   @Published private(set) var sessionState: DeviceSessionState = .idle
   @Published private(set) var streamState: StreamState = .stopped
+  @Published private(set) var deviceCount = 0
+  /// Short diagnostic log shown in Settings, newest first.
+  @Published private(set) var log: [String] = []
+
+  func note(_ text: String) {
+    let time = Date().formatted(date: .omitted, time: .standard)
+    log.insert("\(time)  \(text)", at: 0)
+    if log.count > 40 { log.removeLast() }
+    NSLog("[LunettesClaude] \(text)")
+  }
+
+  var registrationText: String { String(describing: registrationState) }
 
   private let wearables: WearablesInterface
   private let deviceSelector: AutoDeviceSelector
@@ -44,14 +56,24 @@ final class GlassesController: ObservableObject {
       guard let self else { return }
       for await state in wearables.registrationStateStream() {
         self.registrationState = state
+        self.note("Enregistrement Meta : \(state)")
       }
     }
     Task { [weak self] in
       guard let self else { return }
       for await deviceId in deviceSelector.activeDeviceStream() {
         self.hasActiveDevice = deviceId != nil
+        self.note(deviceId == nil ? "Aucune paire de lunettes active" : "Lunettes actives détectées")
       }
     }
+    Task { [weak self] in
+      guard let self else { return }
+      for await devices in wearables.devicesStream() {
+        self.deviceCount = devices.count
+        self.note("Lunettes connues de Meta AI : \(devices.count)")
+      }
+    }
+    note("Démarrage. État d'enregistrement : \(registrationState)")
   }
 
   var isRegistered: Bool { registrationState == .registered }
@@ -59,18 +81,39 @@ final class GlassesController: ObservableObject {
   // MARK: - Registration (opens the Meta AI app once)
 
   func connect() async throws {
-    try await wearables.startRegistration()
+    note("Demande d'enregistrement envoyée à Meta AI (état actuel : \(registrationState))")
+    do {
+      try await wearables.startRegistration()
+      note("Meta AI a été ouvert")
+    } catch {
+      note("Erreur d'enregistrement : \(String(describing: error))")
+      throw error
+    }
+  }
+
+  func disconnect() async {
+    do {
+      try await wearables.startUnregistration()
+      note("Désenregistrement demandé")
+    } catch {
+      note("Erreur de désenregistrement : \(String(describing: error))")
+    }
   }
 
   func handleOpenURL(_ url: URL) async {
-    guard
-      let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-      components.queryItems?.contains(where: { $0.name == "metaWearablesAction" }) == true
-    else { return }
+    let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    let names = components?.queryItems?.map(\.name).joined(separator: ", ") ?? "-"
+    let action = components?.queryItems?.first(where: { $0.name == "metaWearablesAction" })?.value
+    note("Retour de Meta AI reçu (paramètres : \(names), action : \(action ?? "aucune"))")
+    guard action != nil || components?.queryItems?.contains(where: { $0.name == "metaWearablesAction" }) == true else {
+      note("Lien ignoré : pas de metaWearablesAction")
+      return
+    }
     do {
-      _ = try await wearables.handleUrl(url)
+      let handled = try await wearables.handleUrl(url)
+      note("Réponse traitée par le kit Meta : \(handled)")
     } catch {
-      NSLog("[LunettesClaude] handleUrl failed: \(error)")
+      note("Erreur en traitant la réponse de Meta AI : \(String(describing: error))")
     }
   }
 

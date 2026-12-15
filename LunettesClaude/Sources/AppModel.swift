@@ -109,7 +109,7 @@ final class AppModel: ObservableObject {
     do {
       try await glasses.connect()
     } catch {
-      fail("Connexion impossible : \(error.localizedDescription). Vérifie que le mode développeur est activé dans l'app Meta AI.")
+      fail("Connexion impossible : \(error.localizedDescription). Vérifie que le mode développeur est activé dans l'app Meta AI. Détails dans Réglages > Diagnostic.")
     }
   }
 
