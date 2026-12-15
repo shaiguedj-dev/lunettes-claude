@@ -44,6 +44,7 @@ final class AppModel: ObservableObject {
 
   let glasses = GlassesController()
   let voice = VoiceIO()
+  let keepAlive = BackgroundKeepAlive()
   private let claude = ClaudeClient()
 
   var isBusy: Bool { status == .takingPhoto || status == .thinking }
@@ -52,13 +53,16 @@ final class AppModel: ObservableObject {
     glasses.onCaptureButton = { [weak self] in
       Task { @MainActor in await self?.captureButtonPressed() }
     }
+    keepAlive.log = { [weak self] text in self?.glasses.note(text) }
     Task { await applyHandsFree() }
   }
 
   func applyHandsFree() async {
     if handsFree {
+      keepAlive.enable()
       await glasses.startHandsFree()
     } else {
+      keepAlive.disable()
       glasses.stopHandsFree()
     }
   }

@@ -161,7 +161,7 @@ struct SettingsView: View {
         }
         Section("Mains libres") {
           Toggle("Utiliser le bouton photo des lunettes", isOn: $model.handsFree)
-          Text("Un appui court sur le bouton photo des lunettes prend la photo et l'envoie à Claude, téléphone dans la poche. Laisse l'app ouverte en arrière-plan (ne la ferme pas en la balayant).")
+          Text("Un appui court sur le bouton photo des lunettes prend la photo et l'envoie à Claude, téléphone dans la poche. Ça marche aussi écran verrouillé, téléphone dans la poche, tant que l'app n'est pas fermée en la balayant vers le haut.")
             .font(.footnote).foregroundStyle(.secondary)
         }
         Section("Comportement") {

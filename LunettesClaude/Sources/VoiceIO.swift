@@ -43,7 +43,11 @@ final class VoiceIO: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
   }
 
   nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-    Task { @MainActor in self.isSpeaking = false }
+    Task { @MainActor in
+      self.isSpeaking = false
+      // Stop ducking other apps' audio once the answer is read (unless more is queued).
+      if !self.synthesizer.isSpeaking, !self.isListening { BackgroundKeepAlive.restoreAmbientSession() }
+    }
   }
 
   nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
@@ -105,6 +109,7 @@ final class VoiceIO: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     recognitionRequest = nil
     recognitionTask = nil
     isListening = false
+    BackgroundKeepAlive.restoreAmbientSession()
     return partialTranscript
   }
 }
