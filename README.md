@@ -1,6 +1,6 @@
 # Lunettes Claude
 
-Une app iPhone : tu appuies sur un bouton (à l'écran, ou le bouton Action / « toucher le dos » de l'iPhone), tes Ray-Ban Meta prennent une photo, Claude la regarde et te répond à voix haute dans les lunettes. Ensuite tu peux poser d'autres questions sur la même photo, à la voix ou au clavier.
+Une app iPhone : tu appuies sur le **bouton photo de tes Ray-Ban Meta** (téléphone dans la poche), les lunettes prennent une photo, Claude la regarde, répond aux questions écrites dessus ou sinon décrit ce que tu vois, à voix haute dans les lunettes. Le bouton à l'écran et le bouton Action de l'iPhone marchent aussi. Ensuite tu peux poser d'autres questions sur la même photo, à la voix ou au clavier.
 
 ## Ce qu'il te faut
 
@@ -21,7 +21,11 @@ Une app iPhone : tu appuies sur un bouton (à l'écran, ou le bouton Action / «
 
 Avec un identifiant Apple gratuit, l'app expire au bout de **7 jours** : relancer Sideloadly (étape 3) pour la renouveler, sans perdre les réglages.
 
-## Le bouton du téléphone
+## Le bouton photo des lunettes (mains libres)
+
+Activé par défaut (Réglages > Mains libres). L'écran principal indique « Bouton photo des lunettes : prêt » quand c'est bon. Laisse l'app ouverte en arrière-plan (ne la ferme pas en la balayant vers le haut). Un appui court = photo + réponse. Si l'écoute après réponse est activée, un nouvel appui envoie ta question.
+
+## Le bouton du téléphone (autre option)
 
 - iPhone 15 Pro et plus récent : Réglages > Bouton Action > Raccourci > « Photo pour Claude ».
 - Autres iPhone : Réglages > Accessibilité > Toucher > Toucher le dos > Toucher deux fois > « Photo pour Claude ».

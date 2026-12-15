@@ -28,6 +28,10 @@ struct ContentView: View {
           .tint(Color(red: 0.85, green: 0.47, blue: 0.34))
           .disabled(model.isBusy || !glasses.isRegistered)
 
+          if glasses.isRegistered && model.handsFree {
+            buttonCard
+          }
+
           statusView
 
           if let photo = model.lastPhoto {
@@ -71,6 +75,25 @@ struct ContentView: View {
     }
     .padding()
     .background(.yellow.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
+  }
+
+  private var buttonCard: some View {
+    HStack(spacing: 12) {
+      Image(systemName: glasses.buttonReady ? "checkmark.circle.fill" : "hourglass")
+        .font(.title2)
+        .foregroundStyle(glasses.buttonReady ? .green : .orange)
+      VStack(alignment: .leading, spacing: 2) {
+        Text("Bouton photo des lunettes").font(.headline)
+        Text(glasses.buttonStatus).font(.subheadline).foregroundStyle(.secondary)
+      }
+      Spacer()
+      if !glasses.buttonReady {
+        Button("Réessayer") { Task { await model.applyHandsFree() } }
+          .buttonStyle(.bordered)
+      }
+    }
+    .padding()
+    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
   }
 
   @ViewBuilder private var statusView: some View {
@@ -136,8 +159,14 @@ struct SettingsView: View {
           }
           .pickerStyle(.inline)
         }
+        Section("Mains libres") {
+          Toggle("Utiliser le bouton photo des lunettes", isOn: $model.handsFree)
+          Text("Un appui court sur le bouton photo des lunettes prend la photo et l'envoie à Claude, téléphone dans la poche. Laisse l'app ouverte en arrière-plan (ne la ferme pas en la balayant).")
+            .font(.footnote).foregroundStyle(.secondary)
+        }
         Section("Comportement") {
           TextField("Première question", text: $model.firstQuestion, axis: .vertical)
+          Button("Remettre la question par défaut") { model.firstQuestion = AppModel.defaultQuestion }
           Toggle("Écouter ma question après chaque réponse", isOn: $model.listenAfterAnswer)
         }
         Section("Diagnostic") {
@@ -147,13 +176,14 @@ struct SettingsView: View {
           LabeledContent("TeamID déclaré", value: GlassesController.plistTeamID)
           LabeledContent("Lunettes connues", value: "\(glasses.deviceCount)")
           LabeledContent("Lunettes actives", value: glasses.hasActiveDevice ? "oui" : "non")
+          LabeledContent("Bouton des lunettes", value: glasses.buttonStatus)
           Button("Reconnecter mes lunettes") { Task { await model.connectGlasses() } }
           Button("Déconnecter (pour recommencer)", role: .destructive) { Task { await glasses.disconnect() } }
           ForEach(glasses.log, id: \.self) { line in
             Text(line).font(.caption.monospaced()).textSelection(.enabled)
           }
         }
-        Section("Bouton du téléphone") {
+        Section("Autre option : bouton du téléphone") {
           Text("Réglages iPhone > Bouton Action > Raccourci > « Photo pour Claude ». Sans bouton Action : Réglages > Accessibilité > Toucher > Toucher le dos.")
             .font(.footnote)
         }

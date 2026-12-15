@@ -10,8 +10,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.4"
-    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "2.0"
+    CURRENT_PROJECT_VERSION: "6"
 targets:
   LunettesClaude:
     type: application
@@ -33,3 +33,5 @@ targets:
         product: MWDATCore
       - package: MWDAT
         product: MWDATCamera
+      - package: MWDAT
+        product: MWDATInputs

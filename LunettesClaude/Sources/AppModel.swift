@@ -25,9 +25,18 @@ final class AppModel: ObservableObject {
   @Published var model: String = UserDefaults.standard.string(forKey: "model") ?? "claude-opus-5-5" {
     didSet { UserDefaults.standard.set(model, forKey: "model") }
   }
+  static let defaultQuestion =
+    "Regarde cette photo. S'il y a des questions écrites dessus, réponds-y. Sinon, décris-moi ce que je vois."
   @Published var firstQuestion: String =
-    UserDefaults.standard.string(forKey: "firstQuestion") ?? "Dis-moi en deux phrases ce que tu vois." {
-    didSet { UserDefaults.standard.set(firstQuestion, forKey: "firstQuestion") }
+    UserDefaults.standard.string(forKey: "firstQuestion.v2") ?? AppModel.defaultQuestion {
+    didSet { UserDefaults.standard.set(firstQuestion, forKey: "firstQuestion.v2") }
+  }
+  /// Listen to the glasses' capture button (phone can stay in the pocket).
+  @Published var handsFree: Bool = UserDefaults.standard.object(forKey: "handsFree") as? Bool ?? true {
+    didSet {
+      UserDefaults.standard.set(handsFree, forKey: "handsFree")
+      Task { await applyHandsFree() }
+    }
   }
   @Published var listenAfterAnswer: Bool = UserDefaults.standard.bool(forKey: "listenAfterAnswer") {
     didSet { UserDefaults.standard.set(listenAfterAnswer, forKey: "listenAfterAnswer") }
@@ -39,8 +48,39 @@ final class AppModel: ObservableObject {
 
   var isBusy: Bool { status == .takingPhoto || status == .thinking }
 
+  private init() {
+    glasses.onCaptureButton = { [weak self] in
+      Task { @MainActor in await self?.captureButtonPressed() }
+    }
+    Task { await applyHandsFree() }
+  }
+
+  func applyHandsFree() async {
+    if handsFree {
+      await glasses.startHandsFree()
+    } else {
+      glasses.stopHandsFree()
+    }
+  }
+
+  private func captureButtonPressed() async {
+    // Ask iOS for extra time in case the phone is locked in a pocket.
+    let backgroundTask = BackgroundTask(name: "PhotoPourClaude")
+    defer { backgroundTask.end() }
+    if voice.isListening {
+      // Pressing again while listening sends the spoken question.
+      await toggleListening()
+      return
+    }
+    guard !isBusy else {
+      voice.speak("Un instant, je réfléchis encore.")
+      return
+    }
+    await photoAndAsk(announce: true)
+  }
+
   /// The main action: one press = photo + answer.
-  func photoAndAsk() async {
+  func photoAndAsk(announce: Bool = false) async {
     guard !isBusy else { return }
     guard !apiKey.trimmingCharacters(in: .whitespaces).isEmpty else {
       fail("Ajoute d'abord ta clé API Claude dans les réglages (roue dentée).")
@@ -53,6 +93,7 @@ final class AppModel: ObservableObject {
       lastPhoto = UIImage(data: jpeg)
       conversation = []
       status = .thinking
+      if announce { voice.speak("Photo prise, je regarde.") }
       let question = firstQuestion
       let answer = try await claude.ask(aboutPhoto: jpeg, question: question, apiKey: apiKey, model: model)
       conversation.append((question, answer))
@@ -116,6 +157,24 @@ final class AppModel: ObservableObject {
   private func fail(_ message: String) {
     status = .error(message)
     voice.speak(message)
+  }
+}
+
+/// Extra running time from iOS while the app is in the background (phone locked in a pocket).
+@MainActor
+final class BackgroundTask {
+  private var identifier = UIBackgroundTaskIdentifier.invalid
+
+  init(name: String) {
+    identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+      MainActor.assumeIsolated { self?.end() }
+    }
+  }
+
+  func end() {
+    guard identifier != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(identifier)
+    identifier = .invalid
   }
 }
 

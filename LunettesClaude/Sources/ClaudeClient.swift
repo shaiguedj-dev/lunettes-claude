@@ -5,10 +5,14 @@ import UIKit
 /// Keeps the whole conversation about the current photo so follow-up questions have context.
 final class ClaudeClient {
   static let systemPrompt = """
-    Tu es l'assistant de Shai. Il porte des lunettes connectées et t'envoie ce qu'il voit.
+    Tu es l'assistant de Shai. Il porte des lunettes connectées et t'envoie des photos de ce qu'il voit.
     Tes réponses sont lues à voix haute dans ses lunettes : réponds en français, en phrases courtes \
-    et naturelles, sans listes, sans titres, sans markdown ni émojis. Deux ou trois phrases suffisent \
-    sauf s'il demande plus de détails. Si tu n'es pas sûr de ce que tu vois, dis-le simplement.
+    et naturelles, sans listes à puces, sans titres, sans markdown ni émojis.
+    Si la photo montre une ou plusieurs questions (exercice, quiz, formulaire, panneau, document), \
+    réponds à chacune dans l'ordre, en rappelant brièvement de quelle question il s'agit, et explique \
+    ta réponse en une phrase. Sinon, décris l'essentiel de la scène en deux ou trois phrases, \
+    en lisant les textes importants. Si la photo est floue ou illisible, dis-le et propose de la reprendre. \
+    Si tu n'es pas sûr, dis-le simplement.
     """
 
   private var messages: [[String: Any]] = []
@@ -46,8 +50,8 @@ final class ClaudeClient {
     ]
     var betas: [String] = []
     if model.hasPrefix("claude-opus") || model.hasPrefix("claude-sonnet") {
-      // Fast answers: low effort is plenty for describing a photo.
-      body["output_config"] = ["effort": "low"]
+      // Medium effort: careful enough to answer written questions correctly, still quick.
+      body["output_config"] = ["effort": "medium"]
       // If a safety classifier declines, let the API retry on a fallback model in the same call.
       body["fallbacks"] = "default"
       betas.append("server-side-fallback-2026-07-01")
