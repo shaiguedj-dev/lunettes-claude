@@ -27,6 +27,11 @@ workflows:
         script: |
           mkdir -p build/Payload
           cp -R build/LunettesClaude.xcarchive/Products/Applications/LunettesClaude.app build/Payload/
+          # Ad-hoc signature only to embed the entitlements (Wi-Fi hotspot for the glasses camera);
+          # Sideloadly re-signs with the free Apple ID and keeps them.
+          codesign --force --sign - --entitlements LunettesClaude/LunettesClaude.entitlements build/Payload/LunettesClaude.app
+          codesign -d --entitlements - build/Payload/LunettesClaude.app || true
+          /usr/libexec/PlistBuddy -c 'Print :MWDAT' build/Payload/LunettesClaude.app/Info.plist
           cd build && zip -qry LunettesClaude.ipa Payload
     artifacts:
       - build/LunettesClaude.ipa
